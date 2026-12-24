@@ -14,8 +14,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/reuse.dark.svg">
-    <img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/reuse.light.svg" width="760" alt="Left: remembering only the PID, the OS reuses 4321 for your editor and kill closes the editor. Right: PID plus start time is re-checked against ps; the same start time is signalled, a reused PID is left alone">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/reuse.dark.png">
+    <img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/reuse.light.png" width="560" alt="With the number only, 4321 is your child, the child ends, 4321 becomes your editor, and kill 4321 closes the editor. With number and start time, the new 4321 has another start time and is left alone.">
   </picture>
 </p>
 
@@ -23,7 +23,8 @@
 
 - **Track the whole tree:** every child and grandchild of the root is remembered by PID plus start time.
 - **Re-check before any signal:** `ps` is read again right before signalling, and only processes with the same start time are touched.
-- **Reap runaways:** a descendant over the CPU limit for the whole window gets SIGTERM, then SIGKILL after a grace period. The root itself is never signalled.
+- **Stop runaways:** a descendant over the CPU limit for the whole window gets one SIGTERM.
+- **Clean up at the end:** `stop()` sends SIGTERM to what is left, then SIGKILL after a grace period. The root itself is never signalled.
 
 Zero dependencies. macOS and Linux; Windows is not supported yet.
 
@@ -65,19 +66,10 @@ const guard = guardWorkerChild(child.pid, (line) => notes.push(line));
 const stopped = await guard.stop(); // pids actually signalled
 ```
 
-```mermaid
-flowchart TD
-    A[spawn worker CLI] --> B[guardWorkerChild: lower priority, track descendants]
-    B --> C[sample ps every interval]
-    C --> D[updateRemembered: keep pids with same start time attached to the tree]
-    D --> E{hogDecision: over CPU limit for the whole window?}
-    E -- yes --> F[re-check identity, SIGTERM, note]
-    E -- no --> C
-    F --> G[child exits]
-    G --> H[stop: re-check identity, SIGTERM survivors, SIGKILL after grace]
-```
-
-The diagram source is `docs/diagrams/track.mmd`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/track.dark.png">
+  <img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/track.light.png" width="560" alt="guardWorkerChild lowers the priority and watches what the process starts by reading ps every 3 seconds. A process over 150% CPU for 5 minutes gets SIGTERM. When the run is over, what is left gets SIGTERM and, after 3 seconds, SIGKILL. The start time is checked again before every signal.">
+</picture>
 
 ## Why
 

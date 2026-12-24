@@ -14,8 +14,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/reuse.ko.dark.svg">
-    <img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/reuse.ko.light.svg" width="760" alt="왼쪽: PID만 기억하면 자식이 끝난 뒤 OS가 같은 번호를 편집기에 다시 주어 kill이 편집기를 닫음. 오른쪽: PID와 시작 시각을 함께 기억하고 ps를 다시 읽어 시작 시각이 같을 때만 신호를 보내고 다르면 건드리지 않음">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/reuse.ko.dark.png">
+    <img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/reuse.ko.light.png" width="560" alt="번호만 기억하면 4321이 자식이었다가 끝난 뒤 편집기의 번호가 되고, kill 4321이 편집기를 닫습니다. 번호와 시작 시각을 함께 기억하면 새 4321은 시각이 달라 건드리지 않습니다.">
   </picture>
 </p>
 
@@ -23,7 +23,8 @@
 
 - **트리 전체 추적:** 루트가 띄운 자식과 손자를 모두 "PID + 시작 시각"으로 기억합니다.
 - **신호 전에 재확인:** 신호를 보내기 직전 `ps`를 다시 읽어, 시작 시각이 그대로인 프로세스에만 보냅니다.
-- **폭주 정리:** 정해 둔 시간 내내 CPU를 넘게 쓴 자손은 먼저 SIGTERM으로 끝내라고 하고, 유예 뒤에도 남으면 SIGKILL합니다. 루트 자체에는 절대 신호를 보내지 않습니다.
+- **폭주 멈춤:** 정해 둔 시간 내내 CPU 한계를 넘긴 자손에게 SIGTERM을 한 번 보냅니다.
+- **끝날 때 정리:** `stop()`은 남은 것에 SIGTERM을 보내고, 유예 뒤에도 남으면 SIGKILL합니다. 루트 자체에는 절대 신호를 보내지 않습니다.
 
 의존성이 없습니다. macOS와 Linux를 지원하고, Windows는 아직 지원하지 않습니다.
 
@@ -65,19 +66,10 @@ const guard = guardWorkerChild(child.pid, (line) => notes.push(line));
 const stopped = await guard.stop(); // 실제로 시그널이 닿은 pid
 ```
 
-```mermaid
-flowchart TD
-    A[작업자 CLI 생성] --> B[guardWorkerChild: 우선순위 낮추고 자손 추적]
-    B --> C[주기마다 ps 읽기]
-    C --> D[updateRemembered: 시작 시각이 같고 트리에 붙은 pid만 유지]
-    D --> E{hogDecision: 전체 구간 CPU 초과?}
-    E -- 예 --> F[신원 재확인, SIGTERM, 기록]
-    E -- 아니오 --> C
-    F --> G[자식 종료]
-    G --> H[stop: 신원 재확인, 생존자에 SIGTERM, 유예 후 SIGKILL]
-```
-
-그림 원본은 `docs/diagrams/track.ko.mmd`입니다.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/track.ko.dark.png">
+  <img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/track.ko.light.png" width="560" alt="guardWorkerChild가 우선순위를 낮추고 3초마다 ps를 읽어 띄운 프로세스를 지켜봅니다. 5분 내내 CPU 150%를 넘으면 SIGTERM을 보냅니다. 일이 끝나면 남은 것에 SIGTERM을, 3초 뒤에도 남으면 SIGKILL을 보냅니다. 신호 전마다 시작 시각을 다시 확인합니다.">
+</picture>
 
 ## 필요한 이유
 

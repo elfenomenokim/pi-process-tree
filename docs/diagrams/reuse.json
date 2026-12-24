@@ -1,0 +1,63 @@
+{
+ "out": "reuse{ko}.{theme}",
+ "width": 560,
+ "accent": ["#15803D", "#7FDB9A"],
+ "stack": [
+  {
+   "cols": [
+    [
+     {
+      "text": ["Number only", "번호만 기억"],
+      "strong": true
+     },
+     {
+      "box": ["4321", "4321"],
+      "note": ["your child", "내가 띄운 자식"]
+     },
+     {
+      "arrow": ["it ends", "끝남"]
+     },
+     {
+      "box": ["4321", "4321"],
+      "note": ["now your editor", "이제는 편집기"]
+     },
+     {
+      "arrow": ""
+     },
+     {
+      "box": ["kill 4321", "kill 4321"],
+      "note": ["closes your editor", "편집기가 닫힘"],
+      "look": "dashed"
+     }
+    ],
+    [
+     {
+      "text": ["Number + start time", "번호 + 시작 시각"],
+      "strong": true
+     },
+     {
+      "box": ["4321, 12:34:56", "4321, 12:34:56"],
+      "note": ["your child", "내가 띄운 자식"],
+      "look": "soft"
+     },
+     {
+      "arrow": ["it ends", "끝남"]
+     },
+     {
+      "box": ["4321, 12:41:07", "4321, 12:41:07"],
+      "note": ["now your editor", "이제는 편집기"],
+      "look": "soft"
+     },
+     {
+      "arrow": ""
+     },
+     {
+      "box": ["Not the same", "시각이 다름"],
+      "note": ["left alone", "건드리지 않음"],
+      "look": "accent"
+     }
+    ]
+   ]
+  }
+ ]
+}

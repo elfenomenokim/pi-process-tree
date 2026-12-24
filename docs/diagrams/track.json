@@ -1,0 +1,46 @@
+{
+ "out": "track{ko}.{theme}",
+ "width": 560,
+ "accent": ["#15803D", "#7FDB9A"],
+ "stack": [
+  {
+   "box": ["guardWorkerChild(pid)", "guardWorkerChild(pid)"],
+   "note": ["lower priority, then watch what it starts", "우선순위를 낮추고 띄우는 것을 지켜봄"],
+   "look": "accent"
+  },
+  {
+   "arrow": ""
+  },
+  {
+   "box": ["Read ps every 3 seconds", "3초마다 ps 읽기"],
+   "note": ["remember every child and grandchild", "자식과 손자를 모두 기억"]
+  },
+  {
+   "cols": [
+    [
+     {
+      "arrow": ["too busy", "CPU 과다"]
+     },
+     {
+      "box": ["Stop that one", "그것만 멈춤"],
+      "note": ["over 150% CPU for\n5 minutes: SIGTERM", "5분 내내 150% 넘으면\nSIGTERM"],
+      "look": "soft"
+     }
+    ],
+    [
+     {
+      "arrow": ["run is over", "일이 끝남"]
+     },
+     {
+      "box": ["Stop what is left", "남은 것을 정리"],
+      "note": ["SIGTERM, then SIGKILL\nafter 3 seconds", "SIGTERM, 3초 뒤에도\n남으면 SIGKILL"],
+      "look": "soft"
+     }
+    ]
+   ]
+  },
+  {
+   "text": ["The start time is checked again before every signal.", "신호를 보내기 전마다 시작 시각을 다시 확인합니다."]
+  }
+ ]
+}

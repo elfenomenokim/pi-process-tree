@@ -37,7 +37,7 @@ Goal: the user's Node project can track a child's process tree and reap runaway 
   grandchild reap, no Pi runtime and no dependencies.
 - `docs/demo/track.mjs` — the demo behind the README quick start; spawns real
   throwaway `sleep` processes only.
-- `docs/diagrams/track.mmd`, `track.ko.mmd` — the lifecycle diagram sources.
+- `docs/diagrams/reuse.json`, `track.json` — the words and boxes of the README pictures; the PNG and SVG files are drawn from them.
 
 ## Build and test
 
