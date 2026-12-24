@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { test } from 'node:test';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
 import {
   parsePs,
   descendantsOf,
@@ -120,3 +122,48 @@ test('trackDescendants reaps a detached grandchild and never the root', async ()
   assert.ok(alive(child.pid), 'trackDescendants does not kill the root');
   child.kill('SIGKILL');
 });
+
+// A program that stops its tree and ends at once. Its grandchild lives in its own session, so only
+// the tracker can reach it. Returns how long the program needed after stop() and the grandchild.
+async function endAfterStop({ stubborn, exit, killGraceMs }) {
+  const leaf = `${stubborn ? "process.on('SIGTERM', () => {});" : ''} process.stdout.write('ready'); setInterval(() => {}, 1000);`;
+  const root = `const leaf = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(leaf)}], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    leaf.stdout.once('data', () => console.log(leaf.pid)); setInterval(() => {}, 1000);`;
+  const program = `import { spawn } from 'node:child_process';
+    import { trackDescendants } from ${JSON.stringify(new URL('../process-tree.ts', import.meta.url).href)};
+    const root = spawn(process.execPath, ['-e', ${JSON.stringify(root)}], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const pid = Number(String(await new Promise((r) => root.stdout.once('data', r))));
+    const tree = trackDescendants(root.pid, { intervalMs: 100, killGraceMs: ${killGraceMs} });
+    await new Promise((r) => setTimeout(r, 800));
+    const stopped = await tree.stop();
+    root.kill('SIGKILL');
+    process.stdout.write(JSON.stringify({ pid, stopped, at: Date.now() }));
+    root.stdout.destroy();
+    ${exit ? 'process.exit(7);' : 'root.unref();'}`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', program], { stdio: ['ignore', 'pipe', 'inherit'], cwd: fileURLToPath(new URL('.', import.meta.url)) });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk; });
+  const [code] = await once(child, 'close');
+  const { pid, stopped, at } = JSON.parse(output);
+  const tookMs = Date.now() - at;
+  await new Promise((r) => setTimeout(r, 200));
+  let alive = true;
+  try { process.kill(pid, 0); process.kill(pid, 'SIGKILL'); } catch { alive = false; }
+  assert.deepEqual(stopped, [pid]);
+  assert.equal(code, exit ? 7 : 0);
+  return { alive, tookMs };
+}
+
+for (const exit of [false, true]) {
+  const how = exit ? 'process.exit()' : 'an empty event loop';
+  test(`stop() reaches SIGKILL when the program ends by ${how} within the grace period`, async () => {
+    const { alive, tookMs } = await endAfterStop({ stubborn: true, exit, killGraceMs: 1000 });
+    assert.equal(alive, false, 'a child that ignores SIGTERM is gone');
+    assert.ok(tookMs >= 900, `the grace period was kept (${tookMs} ms)`);
+  });
+  test(`a program whose children end at once is not held up (${how})`, async () => {
+    const { alive, tookMs } = await endAfterStop({ stubborn: false, exit, killGraceMs: 30000 });
+    assert.equal(alive, false);
+    assert.ok(tookMs < 10000, `ended after ${tookMs} ms`);
+  });
+}

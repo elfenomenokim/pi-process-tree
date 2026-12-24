@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
+### Fixed
+
+- `stop()` now reaches SIGKILL when the program ends within the grace period. The timer did not keep the
+  program alive, so a child that ignores SIGTERM stayed behind. The exit now waits until the signalled
+  processes are gone, at most `killGraceMs`, and then sends the SIGKILL to those that are still the same.
+  A program whose children end at once is not held up.
+
 ## [0.1.0] - 2026-11-20
 
 ### Added

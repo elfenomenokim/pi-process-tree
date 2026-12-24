@@ -1,5 +1,5 @@
 // Generated from process-tree.ts by node:module stripTypeScriptTypes; edit the .ts file.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import * as os from "node:os";
 import { performance } from "node:perf_hooks";
 
@@ -14,6 +14,9 @@ import { performance } from "node:perf_hooks";
 const PS_TIMEOUT_MS = 5000;
 const PS_RETRY_MS = 500;
 const KILL_GRACE_MS = 3000;
+const EXIT_POLL_MS = 50;
+const PS_ARGS = ["-A", "-o", "pid=,ppid=,pcpu=,lstart="];
+const PS_OPTIONS = { timeout: PS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 };
 const DEFAULT_HOG_CPU = 150;
 const DEFAULT_HOG_SECONDS = 300;
 const DEFAULT_NICE = 10;
@@ -249,7 +252,7 @@ export function lowerPriority(pid                    )       {
 function readProcesses()                   {
 	return new Promise((resolve) => {
 		try {
-			execFile("/bin/ps", ["-A", "-o", "pid=,ppid=,pcpu=,lstart="], { timeout: PS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+			execFile("/bin/ps", PS_ARGS, PS_OPTIONS, (error, stdout) => {
 				resolve(error ? [] : parsePs(stdout));
 			});
 		} catch {
@@ -270,6 +273,44 @@ function signalAll(pids          , signal                )           {
 		}
 	}
 	return reached;
+}
+
+/** SIGKILLs of `stop()` that still wait for their grace period, each as the work left when the program ends. */
+const pendingKills = new Set            ();
+
+/** When this program ends during a grace period, no timer fires any more: finish the wait here, synchronously. */
+function finishPendingKills()       {
+	for (const finish of pendingKills) {
+		try {
+			finish();
+		} catch {
+			// an exit handler must not change how the program ends
+		}
+	}
+}
+
+/** The given pids that still run; a zombie is already dead. A failed `ps` counts as "still running". */
+function runningSync(pids          )           {
+	try {
+		const output = execFileSync("/bin/ps", ["-o", "pid=,stat=", "-p", pids.join(",")], { ...PS_OPTIONS, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+		const alive = new Set([...output.matchAll(/^\s*(\d+)\s+[^Z\s]/gm)].map((match) => Number(match[1])));
+		return pids.filter((pid) => alive.has(pid));
+	} catch (error) {
+		return (error                       ).status === 1 ? [] : pids; // 1: none of the pids exists
+	}
+}
+
+/** Wait until every process is gone or the deadline has passed, then SIGKILL those that are still the same. */
+function killAtDeadlineSync(identities                     , rootPid        , deadline        )       {
+	const clock = new Int32Array(new SharedArrayBuffer(4));
+	let left = runningSync([...identities.keys()]);
+	while (left.length > 0 && performance.now() < deadline) {
+		Atomics.wait(clock, 0, 0, Math.min(EXIT_POLL_MS, Math.max(1, deadline - performance.now())));
+		left = runningSync(left);
+	}
+	if (left.length === 0) return;
+	const rows = parsePs(execFileSync("/bin/ps", PS_ARGS, { ...PS_OPTIONS, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+	signalAll(signalTargets(identities, rows, rootPid), "SIGKILL");
 }
 
                                
@@ -304,7 +345,9 @@ function signalAll(pids          , signal                )           {
  * (`performance.now()`) and a streak is made of samples no more than three intervals apart,
  * so a suspended host or a stalled `ps` cannot add up to the threshold; a runaway is marked
  * stopped (and noted) only once its SIGTERM was actually sent. A failed `ps` read right before
- * a signal is retried once. No-op on win32. Every `ps` or `kill` failure is swallowed.
+ * a signal is retried once. If the program ends during the grace period of `stop()`, it stays until
+ * the signalled processes are gone, at most until that period is over, and sends the SIGKILL then;
+ * a program that is itself killed by a signal cannot do that. No-op on win32. Every `ps` or `kill` failure is swallowed.
  */
 export function trackDescendants(
 	rootPid                    ,
@@ -379,9 +422,19 @@ export function trackDescendants(
 				const sent = startsOf(remembered);
 				const targets = await signalIfSame(sent, "SIGTERM");
 				if (targets.length > 0) {
+					const survivors = new Map(targets.map((pid) => [pid, sent.get(pid) ]                    ));
+					const deadline = performance.now() + killGraceMs;
+					const finish = () => killAtDeadlineSync(survivors, rootPid, deadline);
+					if (pendingKills.size === 0) process.on("exit", finishPendingKills);
+					pendingKills.add(finish);
 					setTimeout(() => {
 						// Fresh identity check again: the pid may have been reused during the grace period.
-						void signalIfSame(new Map(targets.map((pid) => [pid, sent.get(pid) ]                    )), "SIGKILL");
+						void signalIfSame(survivors, "SIGKILL")
+							.catch(() => {})
+							.finally(() => {
+								pendingKills.delete(finish);
+								if (pendingKills.size === 0) process.off("exit", finishPendingKills);
+							});
 					}, killGraceMs).unref();
 				}
 				return targets;

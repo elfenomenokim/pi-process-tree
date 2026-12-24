@@ -1,6 +1,6 @@
 {
   "name": "pi-process-tree",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A zero-dependency TypeScript library that tracks a process tree by (pid, start time) identity and reaps runaways.",
   "type": "module",
   "main": "process-tree.js",

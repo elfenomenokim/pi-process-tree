@@ -33,8 +33,8 @@ Goal: the user's Node project can track a child's process tree and reap runaway 
 ## Layout
 
 - `process-tree.ts` — the whole library: parsing, identity, hog rule, tracking.
-- `tests/process-tree.test.mjs` — the suite; synthetic fixtures plus one live
-  grandchild reap, no Pi runtime and no dependencies.
+- `tests/process-tree.test.mjs` — the suite; synthetic fixtures plus live
+  grandchild reaps, no Pi runtime and no dependencies.
 - `docs/demo/track.mjs` — the demo behind the README quick start; spawns real
   throwaway `sleep` processes only.
 - `docs/diagrams/reuse.json`, `track.json` — the words and boxes of the README pictures; the PNG and SVG files are drawn from them.
@@ -55,7 +55,8 @@ dependencies, no build step and no linter.
 - Keep the signalling order: re-read `ps`, check (pid, start time) identity,
   then signal. Never signal pid <= 1, the root, this process or its parent.
 - Keep `stop()` semantics: SIGTERM the survivors, one delayed SIGKILL after
-  `killGraceMs`, still identity-checked.
+  `killGraceMs`, still identity-checked. It must also go out when the program
+  ends within the grace period, without holding up one whose children are gone.
 - English identifiers and comments; the Korean README translates, never the code.
 
 ## Do not
@@ -67,7 +68,7 @@ dependencies, no build step and no linter.
 
 ## Verify before you attach
 
-1. `npm test` passes: 9 tests, 0 failures.
+1. `npm test` passes: 13 tests, 0 failures.
 2. `node docs/demo/track.mjs` reaps one grandchild and leaves the root alive.
 
 ## Code Review Rules

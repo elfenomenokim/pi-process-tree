@@ -121,6 +121,10 @@ root, pid 0, pid 1, itself or its parent.
   never seen, and neither is one whose parent exited before the first sample.
 - `lstart` has one-second resolution, so identity is (pid, start time) plus
   attachment to the tracked tree, not the timestamp alone.
+- If your program ends during the grace period of `stop()`, its exit waits until
+  the signalled processes are gone, at most `killGraceMs`, and then sends the
+  SIGKILL. A program killed by a signal itself (Ctrl-C without a handler,
+  `kill -9`) cannot do that.
 - A failed `ps` read changes nothing: it is never read as "disappeared".
   Every `ps` or `kill` failure is swallowed.
 - A hog streak is made of samples no more than three intervals apart, so a
