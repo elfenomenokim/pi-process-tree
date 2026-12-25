@@ -16,10 +16,12 @@ Goal: the user's Node project can track a child's process tree and reap runaway 
    ```js
    import { spawn } from "node:child_process";
    import { trackDescendants } from "pi-process-tree";
-   const root = spawn("sh", ["-c", "sleep 30 & wait"], { stdio: "ignore" });
+   const code = "require('child_process').spawn('sleep', ['30']); setInterval(() => {}, 1000)";
+   const root = spawn(process.execPath, ["-e", code], { stdio: "ignore" });
    const t = trackDescendants(root.pid, { intervalMs: 200 });
    await new Promise((r) => setTimeout(r, 1000));
    const stopped = await t.stop();
+   await new Promise((r) => setTimeout(r, 500));
    console.log(`reaped=${stopped.length} root-alive=${root.exitCode === null}`);
    root.kill();
    ```
@@ -35,9 +37,9 @@ Goal: the user's Node project can track a child's process tree and reap runaway 
 - `process-tree.ts` — the whole library: parsing, identity, hog rule, tracking.
 - `tests/process-tree.test.mjs` — the suite; synthetic fixtures plus live
   grandchild reaps, no Pi runtime and no dependencies.
-- `docs/demo/track.mjs` — the demo behind the README quick start; spawns real
+- `docs/demo/track.mjs` — the demo in `docs/reference.md`; spawns real
   throwaway `sleep` processes only.
-- `docs/diagrams/reuse.json`, `track.json` — the words and boxes of the README pictures; the PNG and SVG files are drawn from them.
+- `docs/diagrams/reuse.json`, `track.json` — the words and boxes of the pictures (`track` in the READMEs, `reuse` in the reference); the PNG and SVG files are drawn from them.
 
 ## Build and test
 
@@ -54,6 +56,7 @@ dependencies, no build step and no linter.
 - Keep the library dependency-free. Every `ps` or `kill` failure stays swallowed.
 - Keep the signalling order: re-read `ps`, check (pid, start time) identity,
   then signal. Never signal pid <= 1, the root, this process or its parent.
+- Run `ps` with `LC_ALL=C`: other locales change the CPU column and the date.
 - Keep `stop()` semantics: SIGTERM the survivors, one delayed SIGKILL after
   `killGraceMs`, still identity-checked. It must also go out when the program
   ends within the grace period, without holding up one whose children are gone.
@@ -68,7 +71,7 @@ dependencies, no build step and no linter.
 
 ## Verify before you attach
 
-1. `npm test` passes: 13 tests, 0 failures.
+1. `npm test` passes: 15 tests, 0 failures.
 2. `node docs/demo/track.mjs` reaps one grandchild and leaves the root alive.
 
 ## Code Review Rules

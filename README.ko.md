@@ -1,138 +1,102 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/logo.svg" width="96" height="96" alt="루트 프로세스 아래 세 자식 프로세스">
+<img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/logo.svg" width="96" height="96" alt="pi-process-tree logo">
 
 # pi-process-tree
 
-[English](README.md) · TypeScript · 의존성 없음
+**자식 프로세스가 남기고 간 프로세스만 골라서 정리합니다.**
 
+[English](https://github.com/elfenomenokim/pi-process-tree/blob/main/README.md) · [설치](#설치) · [처음 쓰기](#처음-쓰기) · [참고 문서](https://github.com/elfenomenokim/pi-process-tree/blob/main/docs/ko/reference.md)
+
+[![npm](https://img.shields.io/npm/v/pi-process-tree?label=npm)](https://www.npmjs.com/package/pi-process-tree)
+[![tests](https://github.com/elfenomenokim/pi-process-tree/actions/workflows/tests.yml/badge.svg)](https://github.com/elfenomenokim/pi-process-tree/actions/workflows/tests.yml)
 [![license](https://img.shields.io/github/license/elfenomenokim/pi-process-tree)](https://github.com/elfenomenokim/pi-process-tree/blob/main/LICENSE)
-
-[설치](#설치) · [빠르게 써 보기](#빠르게-써-보기) · [필요한 이유](#필요한-이유)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/reuse.ko.dark.png">
-    <img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/reuse.ko.light.png" width="560" alt="번호만 기억하면 4321이 자식이었다가 끝난 뒤 편집기의 번호가 되고, kill 4321이 편집기를 닫습니다. 번호와 시작 시각을 함께 기억하면 새 4321은 시각이 달라 건드리지 않습니다.">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/track.ko.dark.png">
+    <img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/track.ko.light.png" width="560" alt="guardWorkerChild가 우선순위를 낮추고 3초마다 ps를 읽어 자식이 띄운 프로세스를 지켜봅니다. 5분 동안 CPU를 150% 넘게 쓰면 SIGTERM을 보냅니다. 실행이 끝나면 남은 프로세스에 SIGTERM을, 3초 뒤 SIGKILL을 보냅니다. 신호를 보내기 전마다 시작 시각을 다시 확인합니다.">
   </picture>
 </p>
 
-**자식 프로세스를 끝까지 책임지되, 엉뚱한 프로세스는 절대 건드리지 않는 TypeScript 라이브러리입니다.** 에이전트나 작업 실행기가 띄운 명령은 또 다른 프로그램을 띄우고, 그 손자 프로세스들이 남아 CPU를 계속 쓰곤 합니다. 그렇다고 PID만 기억했다가 지우면, 그사이 같은 번호를 받은 편집기 같은 다른 프로그램을 죽일 수 있습니다.
+Node.js에서 실행한 명령은 흔히 다른 프로그램을 또 띄웁니다. 명령이 끝나도 그중 일부는 남아서 CPU를 씁니다. 기억해 둔 프로세스 번호만 보고 종료하는 것은 위험합니다. 그 번호를 이미 다른 프로그램이 받았을 수 있습니다. 이 라이브러리는 자식이 실행되는 동안 지켜보면서 번호와 시작 시각을 함께 기억합니다. 3초마다 확인하므로 [아주 짧은 실행은 놓칠 수 있습니다](#알아-둘-것).
 
-- **트리 전체 추적:** 루트가 띄운 자식과 손자를 모두 "PID + 시작 시각"으로 기억합니다.
-- **신호 전에 재확인:** 신호를 보내기 직전 `ps`를 다시 읽어, 시작 시각이 그대로인 프로세스에만 보냅니다.
-- **폭주 멈춤:** 정해 둔 시간 내내 CPU 한계를 넘긴 자손에게 SIGTERM을 한 번 보냅니다.
-- **끝날 때 정리:** `stop()`은 남은 것에 SIGTERM을 보내고, 유예 뒤에도 남으면 SIGKILL합니다. 루트 자체에는 절대 신호를 보내지 않습니다.
+이럴 때 씁니다.
 
-의존성이 없습니다. macOS와 Linux를 지원하고, Windows는 아직 지원하지 않습니다.
+- 코드에서 실행한 코딩 에이전트, 빌드 도구, 테스트 러너가 남긴 것을 종료할 때
+- 5분 넘게 CPU를 150% 이상 쓰는 손자 프로세스를 종료할 때
+- 무거운 자식을 낮은 우선순위로 돌리면서 지켜볼 때 (함수 하나로)
+
+## 왜 쓰나
+
+- **신호를 보내기 전에 다시 확인합니다.** `ps`를 한 번 더 읽고, 번호와 시작 시각이 같은 프로세스에만 보냅니다.
+- **직접 띄운 자식은 건드리지 않습니다.** 자기 자신, 부모 프로세스, 1번 프로세스에도 신호를 보내지 않습니다.
+- **먼저 SIGTERM을 보냅니다.** `stop()`에서는 무시하는 프로세스에 3초 뒤 SIGKILL을 보냅니다.
+- **의존성이 없습니다.** 코드는 파일 하나이며 TypeScript 원본과 JavaScript 판을 함께 배포합니다. 이름에 pi가 있지만 Pi 없이도 씁니다.
+
+부모까지 포함해 트리 전체를 지금 바로 끝내야 하거나 Windows라면 [다른 도구가 더 맞습니다](https://github.com/elfenomenokim/pi-process-tree/blob/main/docs/ko/reference.md#다른-방법).
 
 ## 설치
+
+macOS나 Linux, Node.js 22.18 이상이 필요합니다.
 
 ```sh
 npm install pi-process-tree
 ```
 
+## 처음 쓰기
+
+`package.json`이 있는 폴더에 `check.mjs`로 저장합니다.
+
 ```js
+import { spawn } from "node:child_process";
 import { trackDescendants } from "pi-process-tree";
+
+// 다른 프로그램을 하나 띄우고 계속 실행되는 자식
+const code = "require('child_process').spawn('sleep', ['30']); setInterval(() => {}, 1000)";
+const child = spawn(process.execPath, ["-e", code], { stdio: "ignore" });
+const tree = trackDescendants(child.pid, { intervalMs: 200 });
+await new Promise((r) => setTimeout(r, 1000));
+
+const stopped = await tree.stop();
+await new Promise((r) => setTimeout(r, 500));
+console.log(`reaped=${stopped.length} root-alive=${child.exitCode === null}`);
+child.kill();
 ```
 
-파일 하나만 복사해도 됩니다. `git clone https://github.com/elfenomenokim/pi-process-tree`로 받은 뒤
-`process-tree.ts`(TypeScript)나 `process-tree.js`(일반 JavaScript)를 가져가세요.
+`node check.mjs`를 실행하면 `reaped=1 root-alive=true`가 나옵니다. `sleep`은 종료되고 내 자식은 그대로라는 뜻입니다.
 
-Node 22.18 이상이 필요합니다(타입을 네이티브로 벗깁니다). 의존성은 없습니다.
-macOS(Apple Silicon), Node 22.23.5에서 확인했습니다.
-
-## 빠르게 써 보기
-
-```console
-$ node docs/demo/track.mjs
-parsed=3 descendantsOf([101])=202,303
-hog: stop=[] (streak just started)
-live: root=99191 grandchild-reaped=1 root-alive-after-stop=true
-```
-
-앞 두 줄은 `ps` 한 샘플에 대한 순수 함수 결과입니다. 세 행을 읽고 자손 둘을
-찾았고, 폭주 streak이 막 시작돼 멈춘 것은 없습니다. 마지막 줄은 실측입니다.
-실제 자식이 분리된 손자를 낳았고, `stop()`이 손자를 거두고(`grandchild-reaped=1`)
-루트는 살려 둡니다.
+내 프로그램에서는 `spawn` 바로 뒤에 추적을 시작하고, 자식의 `exit` 이벤트에서 멈춥니다.
 
 ```js
-import { guardWorkerChild } from './process-tree.ts';
+import { spawn } from "node:child_process";
+import { trackDescendants } from "pi-process-tree";
 
-const guard = guardWorkerChild(child.pid, (line) => notes.push(line));
-// ... 자식이 어떤 이유로든 끝나면:
-const stopped = await guard.stop(); // 실제로 시그널이 닿은 pid
+const child = spawn("npm", ["test"], { stdio: "inherit" });
+const tree = trackDescendants(child.pid);
+
+child.on("exit", async () => {
+  const stopped = await tree.stop();
+  console.log(`stopped ${stopped.length} leftover processes`);
+});
 ```
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/track.ko.dark.png">
-  <img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/track.ko.light.png" width="560" alt="guardWorkerChild가 우선순위를 낮추고 3초마다 ps를 읽어 띄운 프로세스를 지켜봅니다. 5분 내내 CPU 150%를 넘으면 SIGTERM을 보냅니다. 일이 끝나면 남은 것에 SIGTERM을, 3초 뒤에도 남으면 SIGKILL을 보냅니다. 신호 전마다 시작 시각을 다시 확인합니다.">
-</picture>
+`close` 이벤트를 쓰지 마세요. 출력을 파이프로 받으면 남은 프로세스가 파이프를 붙잡고 있어서 `stop()`이 너무 늦게 불립니다.
 
-## 필요한 이유
+## 알아 둘 것
 
-이 일의 절반씩은 맡는 도구가 둘 있습니다.
-[ps-tree](https://github.com/indexzero/ps-tree)는 자손을 나열만 하고 죽이는 건
-호출자 몫입니다(자체 README의 예제도 `kill -9`). pid가 같은 프로세스인지
-확인하지 않습니다. [tree-kill](https://github.com/puma/tree-kill)은 루트까지
-포함해 트리를 죽이지만 역시 신원 확인이 없습니다. 둘 다 폭주 규칙이 없습니다.
+- **3초마다 확인합니다.** 두 번의 확인 사이에 생겨서 부모를 잃은 프로세스는 보지 못하고 남습니다. 짧게 끝나는 실행에는 `intervalMs`를 `200`처럼 작게 주세요.
+- **자식이 실행되는 동안에도 바쁜 프로세스를 종료합니다.** 5분 동안 CPU를 150% 넘게 쓰면 정상적인 멀티스레드 작업이라도 SIGTERM을 보냅니다. `hogSeconds`를 늘리거나, `hogCpu: Infinity`로 끄세요.
+- **코드에서 `stop()`을 불러야 합니다.** Ctrl-C로 끝난 프로그램은 부르지 못합니다. 필요하면 `process.on("SIGINT", async () => { await tree.stop(); process.exit(130); })`를 넣으세요.
+- **Windows에서는 아무 일도 하지 않고 오류도 내지 않습니다.** `ps`를 쓸 수 없는 곳에서도 마찬가지입니다.
+- 시간 초과처럼 자식 자체를 끝내야 할 때는 `child.kill()`을 직접 부르세요.
 
-`pi-process-tree`는 프로세스 그룹 밖에 손자를 두는 작업자 CLI에 필요했던
-엄격한 절반입니다. 시그널 앞에는 항상 새 `ps` 읽기와 (pid, 시작 시각) 신원
-확인이 있고, 고아 입양을 충돌로 오판하지 않으며, 창구간 내내 CPU 한계를 넘긴
-폭주에 SIGTERM 한 번과 영수증 한 줄을 남기고, `stop()`은 SIGTERM 후 유예
-뒤 SIGKILL을 보내면서 루트, pid 0·1, 자신, 부모에는 절대 보내지 않습니다.
+[변경 기록](https://github.com/elfenomenokim/pi-process-tree/blob/main/CHANGELOG.md) · [기여하기](https://github.com/elfenomenokim/pi-process-tree/blob/main/CONTRIBUTING.md) · [보안](https://github.com/elfenomenokim/pi-process-tree/blob/main/SECURITY.md) · [문제 알리기](https://github.com/elfenomenokim/pi-process-tree/issues/new/choose)
 
-## 참고
+---
 
-| 내보내기 | 용도 |
-|---|---|
-| `trackDescendants(rootPid, opts)` | `ps`를 주기적으로 읽고 자손을 추적하며 폭주를 거둡니다. `{ stop() }` 반환 |
-| `guardWorkerChild(pid, onNote?)` | 자식 우선순위를 낮춘 뒤 `trackDescendants` |
-| `parsePs(output)` | `ps -A -o pid=,ppid=,pcpu=,lstart=` 행 읽기 |
-| `descendantsOf(rows, seeds)` | 시드의 모든 자손. 시드 제외 |
-| `updateRemembered(remembered, rows, rootPid, rootStart)` | 한 샘플 뒤의 기억 맵 |
-| `signalTargets(remembered, current, rootPid)` | (pid, 시작) 신원이 그대로인 pid |
-| `hogDecision(hot, rows, now, {...})` | 다음 hot 맵과 지금 멈출 pid |
-| `reopenHogs(hot, pids)` | 시그널이 닿지 않은 pid의 stopped 표시 지우기 |
-| `hogLimits()` | `PI_WORKER_HOG_*`에서 읽은 `{ cpu, seconds }`와 기본값 |
-| `runawayNote(pid, cpu, seconds)` | 멈춘 폭주 한 건의 영수증 문구 |
-| `withNotes(stderr, notes)` | 분류 대상 stderr를 더럽히지 않고 추적 메모 붙이기 |
-| `lowerPriority(pid?)` | 생성 직후 자식의 스케줄 우선순위 낮추기 |
+남은 프로세스에서 컴퓨터를 지켜 줬다면 [별](https://github.com/elfenomenokim/pi-process-tree) 하나가 다른 사람이 찾는 데 도움이 됩니다.
 
-| 옵션·변수 | 기본값 | 용도 |
-|---|---|---|
-| `intervalMs` | `3000` | 샘플 주기 |
-| `killGraceMs` | `3000` | `stop()`의 SIGTERM→SIGKILL 유예 |
-| `retryMs` | `500` | 신호 전 읽기 실패 시 한 번 재시도 대기 |
-| `hogCpu` / `PI_WORKER_HOG_CPU` | `150` | 폭주 streak 시작 CPU(%) |
-| `hogSeconds` / `PI_WORKER_HOG_SECONDS` | `300` | 멈추는 streak 길이(초) |
-| `PI_WORKER_NICE` | `10` | 자식에 거는 nice. `0`이면 끔 |
-
-## 한계
-
-- macOS·Linux 전용입니다. `/bin/ps -A -o pid=,ppid=,pcpu=,lstart=`를 읽습니다.
-  Windows에서는 아무것도 멈추지 않는 no-op입니다.
-- 폴링입니다. 두 샘플 사이에 났다 끝난 자손, 첫 샘플 전 부모가 끝난 자손은
-  보지 못합니다.
-- `lstart` 해상도는 1초라 신원은 (pid, 시작 시각)에 트리 귀속을 더한 것입니다.
-  시각 하나만으로 증명하지 않습니다.
-- `stop()`의 유예 시간 안에 프로그램이 끝나면, 신호를 받은 프로세스가 사라질
-  때까지 길어야 `killGraceMs`만큼 종료를 늦췄다가 SIGKILL을 보냅니다. 프로그램
-  자신이 신호로 죽으면(처리기 없는 Ctrl-C, `kill -9`) 그렇게 하지 못합니다.
-- `ps` 읽기 실패는 아무것도 바꾸지 않습니다. 사라짐으로 읽지 않습니다.
-  `ps`·`kill` 실패는 전부 삼킵니다.
-- 폭주 streak은 간격 세 개 이내의 연속 샘플로만 잇습니다. 멈춘 호스트가
-  쌓아서 멈추는 일은 없습니다.
-
-## 기여
-
-이슈와 풀 리퀘스트를 환영합니다. 확인할 점은
-[CONTRIBUTING.md](CONTRIBUTING.md)에 있습니다. 테스트를 돌리고 결과를 보여
-주세요.
-
-## 라이선스
-
-MIT. [LICENSE](LICENSE)를 보세요.
+[MIT 라이선스](https://github.com/elfenomenokim/pi-process-tree/blob/main/LICENSE)

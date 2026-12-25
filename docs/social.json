@@ -1,13 +1,11 @@
 {
   "name": "pi-process-tree",
-  "sentence": "A TypeScript library that owns every process your child spawns, and never touches one it did not spawn.",
+  "sentence": "Stop the processes your child left running, and only those.",
   "tag": "TYPESCRIPT · ZERO DEPS",
   "terminal": [
-    "$ node docs/demo/track.mjs",
-    "parsed=3 descendantsOf([101])=202,303",
-    "live: root=99191",
-    "  grandchild-reaped=1",
-    "  root-alive-after-stop=true"
+    "$ npm install pi-process-tree",
+    "$ node check.mjs",
+    "reaped=1 root-alive=true"
   ],
   "flow": [
     "Sample ps",

@@ -123,24 +123,41 @@ test('trackDescendants reaps a detached grandchild and never the root', async ()
   child.kill('SIGKILL');
 });
 
+test('a locale with comma decimals and translated dates does not blind the tracker', async () => {
+  const program = `import { spawn } from 'node:child_process';
+    import { trackDescendants } from ${JSON.stringify(new URL('../process-tree.ts', import.meta.url).href)};
+    const root = spawn('sh', ['-c', 'sleep 30 & wait'], { stdio: 'ignore' });
+    const tree = trackDescendants(root.pid, { intervalMs: 100 });
+    await new Promise((r) => setTimeout(r, 800));
+    process.stdout.write(String((await tree.stop()).length));
+    root.kill('SIGKILL');`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', program], { env: { ...process.env, LC_ALL: 'de_DE.UTF-8' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk; });
+  await once(child, 'close');
+  assert.equal(output, '1');
+});
+
 // A program that stops its tree and ends at once. Its grandchild lives in its own session, so only
 // the tracker can reach it. Returns how long the program needed after stop() and the grandchild.
-async function endAfterStop({ stubborn, exit, killGraceMs }) {
+async function endAfterStop({ stubborn, exit, killGraceMs, ownReader = false, env = process.env }) {
   const leaf = `${stubborn ? "process.on('SIGTERM', () => {});" : ''} process.stdout.write('ready'); setInterval(() => {}, 1000);`;
   const root = `const leaf = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(leaf)}], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
     leaf.stdout.once('data', () => console.log(leaf.pid)); setInterval(() => {}, 1000);`;
   const program = `import { spawn } from 'node:child_process';
-    import { trackDescendants } from ${JSON.stringify(new URL('../process-tree.ts', import.meta.url).href)};
+    import { execFile } from 'node:child_process';
+    import { parsePs, trackDescendants } from ${JSON.stringify(new URL('../process-tree.ts', import.meta.url).href)};
+    const own = () => new Promise((r) => execFile('/bin/ps', ['-A', '-o', 'pid=,ppid=,pcpu=,lstart='], { maxBuffer: 16 * 1024 * 1024 }, (e, out) => r(e ? [] : parsePs(out))));
     const root = spawn(process.execPath, ['-e', ${JSON.stringify(root)}], { stdio: ['ignore', 'pipe', 'ignore'] });
     const pid = Number(String(await new Promise((r) => root.stdout.once('data', r))));
-    const tree = trackDescendants(root.pid, { intervalMs: 100, killGraceMs: ${killGraceMs} });
+    const tree = trackDescendants(root.pid, { intervalMs: 100, killGraceMs: ${killGraceMs}${ownReader ? ', readProcesses: own' : ''} });
     await new Promise((r) => setTimeout(r, 800));
     const stopped = await tree.stop();
     root.kill('SIGKILL');
     process.stdout.write(JSON.stringify({ pid, stopped, at: Date.now() }));
     root.stdout.destroy();
     ${exit ? 'process.exit(7);' : 'root.unref();'}`;
-  const child = spawn(process.execPath, ['--input-type=module', '-e', program], { stdio: ['ignore', 'pipe', 'inherit'], cwd: fileURLToPath(new URL('.', import.meta.url)) });
+  const child = spawn(process.execPath, ['--input-type=module', '-e', program], { stdio: ['ignore', 'pipe', 'inherit'], cwd: fileURLToPath(new URL('.', import.meta.url)), env });
   let output = '';
   child.stdout.on('data', (chunk) => { output += chunk; });
   const [code] = await once(child, 'close');
@@ -153,6 +170,12 @@ async function endAfterStop({ stubborn, exit, killGraceMs }) {
   assert.equal(code, exit ? 7 : 0);
   return { alive, tookMs };
 }
+
+test('a caller\'s own reader in a translated locale still gets the SIGKILL at exit', async () => {
+  const env = { ...process.env, LC_ALL: 'ko_KR.UTF-8' };
+  const { alive } = await endAfterStop({ stubborn: true, exit: true, killGraceMs: 1000, ownReader: true, env });
+  assert.equal(alive, false);
+});
 
 for (const exit of [false, true]) {
   const how = exit ? 'process.exit()' : 'an empty event loop';

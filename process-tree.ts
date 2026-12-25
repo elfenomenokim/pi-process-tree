@@ -15,7 +15,11 @@ const PS_RETRY_MS = 500;
 const KILL_GRACE_MS = 3000;
 const EXIT_POLL_MS = 50;
 const PS_ARGS = ["-A", "-o", "pid=,ppid=,pcpu=,lstart="];
-const PS_OPTIONS = { timeout: PS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 };
+// The C locale: a German or French one prints "0,0" and translated dates, which would parse as no rows.
+// A caller's own `readProcesses` sees the inherited locale, so the last check of its pids does too:
+// start times only match when both reads format them the same way.
+const CALLER_PS_OPTIONS = { timeout: PS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 };
+const PS_OPTIONS = { ...CALLER_PS_OPTIONS, env: { ...process.env, LC_ALL: "C" } };
 const DEFAULT_HOG_CPU = 150;
 const DEFAULT_HOG_SECONDS = 300;
 const DEFAULT_NICE = 10;
@@ -28,7 +32,7 @@ export function parsePs(output: string): PsRow[] {
 	for (const line of output.split("\n")) {
 		const match = /^\s*(\d+)\s+(\d+)\s+(\d+(?:\.\d+)?)\s+(\S.*?)\s*$/.exec(line);
 		if (!match) continue;
-		rows.push({ pid: Number(match[1]), ppid: Number(match[2]), pcpu: Number(match[3]), start: match[4].replace(/\s+/g, " ") });
+		rows.push({ pid: Number(match[1]), ppid: Number(match[2]), pcpu: Number(match[3]), start: match[4]!.replace(/\s+/g, " ") });
 	}
 	return rows;
 }
@@ -300,7 +304,7 @@ function runningSync(pids: number[]): number[] {
 }
 
 /** Wait until every process is gone or the deadline has passed, then SIGKILL those that are still the same. */
-function killAtDeadlineSync(identities: Map<number, string>, rootPid: number, deadline: number): void {
+function killAtDeadlineSync(identities: Map<number, string>, rootPid: number, deadline: number, psOptions: typeof CALLER_PS_OPTIONS): void {
 	const clock = new Int32Array(new SharedArrayBuffer(4));
 	let left = runningSync([...identities.keys()]);
 	while (left.length > 0 && performance.now() < deadline) {
@@ -308,7 +312,7 @@ function killAtDeadlineSync(identities: Map<number, string>, rootPid: number, de
 		left = runningSync(left);
 	}
 	if (left.length === 0) return;
-	const rows = parsePs(execFileSync("/bin/ps", PS_ARGS, { ...PS_OPTIONS, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+	const rows = parsePs(execFileSync("/bin/ps", PS_ARGS, { ...psOptions, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
 	signalAll(signalTargets(identities, rows, rootPid), "SIGKILL");
 }
 
@@ -320,7 +324,7 @@ export interface TrackOptions {
 	hogCpu?: number;
 	hogSeconds?: number;
 	/** Receives one line per stopped runaway. */
-	onNote?: (line: string) => void;
+	onNote?: ((line: string) => void) | undefined;
 	/** Process source and the wait before the single retry of a failed pre-signal read; tests replace them.
 	 *  A source returns no rows when `ps` failed. */
 	readProcesses?: () => Promise<PsRow[]>;
@@ -423,7 +427,7 @@ export function trackDescendants(
 				if (targets.length > 0) {
 					const survivors = new Map(targets.map((pid) => [pid, sent.get(pid)!] as [number, string]));
 					const deadline = performance.now() + killGraceMs;
-					const finish = () => killAtDeadlineSync(survivors, rootPid, deadline);
+					const finish = () => killAtDeadlineSync(survivors, rootPid, deadline, read === readProcesses ? PS_OPTIONS : CALLER_PS_OPTIONS);
 					if (pendingKills.size === 0) process.on("exit", finishPendingKills);
 					pendingKills.add(finish);
 					setTimeout(() => {

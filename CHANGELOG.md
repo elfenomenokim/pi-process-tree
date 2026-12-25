@@ -3,7 +3,18 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses `MAJOR.MINOR.PATCH`.
 
-## [Unreleased]
+## [0.1.2] - 2026-12-26
+
+### Fixed
+
+- With a locale such as `de_DE`, `ps` prints `0,0` and translated dates, every row was skipped and
+  nothing was tracked, with no error. `ps` now runs with the C locale.
+- TypeScript projects made by `tsc --init` got two type errors from inside the library.
+
+### Changed
+
+- The READMEs are shorter and say what 3-second sampling can miss. Exports, options, limits and
+  other tools moved to `docs/reference.md` and `docs/ko/reference.md`.
 
 ## [0.1.1] - 2026-12-24
 

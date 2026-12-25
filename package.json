@@ -1,7 +1,7 @@
 {
   "name": "pi-process-tree",
-  "version": "0.1.1",
-  "description": "A zero-dependency TypeScript library that tracks a process tree by (pid, start time) identity and reaps runaways.",
+  "version": "0.1.2",
+  "description": "Node.js library to kill orphaned child processes: tracks a process tree by PID and start time, stops leftovers and CPU runaways. macOS and Linux.",
   "type": "module",
   "main": "process-tree.js",
   "files": [
@@ -22,6 +22,9 @@
   },
   "keywords": [
     "process-tree",
+    "child-process",
+    "orphan-processes",
+    "kill-process-tree",
     "ps",
     "pid-reuse",
     "reaper",

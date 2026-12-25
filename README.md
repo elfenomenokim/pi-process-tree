@@ -1,140 +1,102 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/logo.svg" width="96" height="96" alt="One root process with three children">
+<img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/logo.svg" width="96" height="96" alt="pi-process-tree logo">
 
 # pi-process-tree
 
-[한국어](README.ko.md) · TypeScript · Zero dependencies
+**Stop the processes your child left running, and only those.**
 
+[한국어](https://github.com/elfenomenokim/pi-process-tree/blob/main/README.ko.md) · [Install](#install) · [First use](#first-use) · [Reference](https://github.com/elfenomenokim/pi-process-tree/blob/main/docs/reference.md)
+
+[![npm](https://img.shields.io/npm/v/pi-process-tree?label=npm)](https://www.npmjs.com/package/pi-process-tree)
+[![tests](https://github.com/elfenomenokim/pi-process-tree/actions/workflows/tests.yml/badge.svg)](https://github.com/elfenomenokim/pi-process-tree/actions/workflows/tests.yml)
 [![license](https://img.shields.io/github/license/elfenomenokim/pi-process-tree)](https://github.com/elfenomenokim/pi-process-tree/blob/main/LICENSE)
-
-[Install](#install) · [Quick start](#quick-start) · [Why](#why)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/reuse.dark.png">
-    <img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/reuse.light.png" width="560" alt="With the number only, 4321 is your child, the child ends, 4321 becomes your editor, and kill 4321 closes the editor. With number and start time, the new 4321 has another start time and is left alone.">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/track.dark.png">
+    <img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/track.light.png" width="560" alt="guardWorkerChild lowers the priority and watches what the process starts by reading ps every 3 seconds. A process over 150% CPU for 5 minutes gets SIGTERM. When the run is over, what is left gets SIGTERM and, after 3 seconds, SIGKILL. The start time is checked again before every signal.">
   </picture>
 </p>
 
-**A TypeScript library that owns every process your child spawns, and never touches one it did not spawn.** A command started by an agent or a job runner starts other programs, and those grandchildren keep burning CPU after the run. Remembering only the PID is not safe: by the time you kill it, the OS may have given that number to your editor.
+A command you start from Node.js often starts other programs. When it ends, some keep running and use your CPU. Killing them by a remembered process ID is risky, because the system may have given that number to something else. This library watches while your child runs and remembers each one by ID and start time. It looks every 3 seconds, so [a very short run can slip past](#before-you-use-it).
 
-- **Track the whole tree:** every child and grandchild of the root is remembered by PID plus start time.
-- **Re-check before any signal:** `ps` is read again right before signalling, and only processes with the same start time are touched.
-- **Stop runaways:** a descendant over the CPU limit for the whole window gets one SIGTERM.
-- **Clean up at the end:** `stop()` sends SIGTERM to what is left, then SIGKILL after a grace period. The root itself is never signalled.
+Use it to:
 
-Zero dependencies. macOS and Linux; Windows is not supported yet.
+- clean up after a coding agent, build tool or test runner that you start from your code
+- stop a grandchild that stays above 150% CPU for five minutes
+- run a heavy child at low priority and watch it, with one call
+
+## Why use it
+
+- **Checked again before every signal.** It reads `ps` once more and signals only a process with the same ID and start time.
+- **Never your child itself.** It also never signals its own process, its parent or process 1.
+- **SIGTERM first.** In `stop()`, what ignores it gets SIGKILL after three seconds.
+- **No dependencies.** One file, with TypeScript types and plain JavaScript. It does not need Pi, despite the name.
+
+To kill a whole tree right now, including the parent or on Windows, [another tool fits better](https://github.com/elfenomenokim/pi-process-tree/blob/main/docs/reference.md#other-ways-to-do-this).
 
 ## Install
+
+You need macOS or Linux and Node.js 22.18 or newer.
 
 ```sh
 npm install pi-process-tree
 ```
 
+## First use
+
+Save this as `check.mjs` next to your `package.json`:
+
 ```js
+import { spawn } from "node:child_process";
 import { trackDescendants } from "pi-process-tree";
+
+// A child that starts another program and keeps running.
+const code = "require('child_process').spawn('sleep', ['30']); setInterval(() => {}, 1000)";
+const child = spawn(process.execPath, ["-e", code], { stdio: "ignore" });
+const tree = trackDescendants(child.pid, { intervalMs: 200 });
+await new Promise((r) => setTimeout(r, 1000));
+
+const stopped = await tree.stop();
+await new Promise((r) => setTimeout(r, 500));
+console.log(`reaped=${stopped.length} root-alive=${child.exitCode === null}`);
+child.kill();
 ```
 
-Or copy the single file: `git clone https://github.com/elfenomenokim/pi-process-tree` and take
-`process-tree.ts` (TypeScript) or `process-tree.js` (plain JavaScript).
+Run `node check.mjs`. It prints `reaped=1 root-alive=true`: the `sleep` was stopped and your child was not.
 
-Node 22.18 or newer is required (it strips the types natively). No dependencies.
-Tested on macOS (Apple Silicon) with Node 22.23.5.
-
-## Quick start
-
-```console
-$ node docs/demo/track.mjs
-parsed=3 descendantsOf([101])=202,303
-hog: stop=[] (streak just started)
-live: root=99191 grandchild-reaped=1 root-alive-after-stop=true
-```
-
-The first two lines are pure functions on one `ps` sample: three rows parsed,
-two descendants found, and a hog streak that just started (nothing stopped yet).
-The last line is live: a real child spawned a detached grandchild, `stop()`
-reaped the grandchild (`grandchild-reaped=1`), and the root was left running.
+In your program, start tracking right after `spawn` and stop on the child's `exit` event:
 
 ```js
-import { guardWorkerChild } from './process-tree.ts';
+import { spawn } from "node:child_process";
+import { trackDescendants } from "pi-process-tree";
 
-const guard = guardWorkerChild(child.pid, (line) => notes.push(line));
-// ... when the child exits, for any reason:
-const stopped = await guard.stop(); // pids actually signalled
+const child = spawn("npm", ["test"], { stdio: "inherit" });
+const tree = trackDescendants(child.pid);
+
+child.on("exit", async () => {
+  const stopped = await tree.stop();
+  console.log(`stopped ${stopped.length} leftover processes`);
+});
 ```
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/track.dark.png">
-  <img src="https://raw.githubusercontent.com/elfenomenokim/pi-process-tree/main/docs/diagrams/track.light.png" width="560" alt="guardWorkerChild lowers the priority and watches what the process starts by reading ps every 3 seconds. A process over 150% CPU for 5 minutes gets SIGTERM. When the run is over, what is left gets SIGTERM and, after 3 seconds, SIGKILL. The start time is checked again before every signal.">
-</picture>
+Do not wait for `close` instead: with piped output, a leftover process holds it open, so `stop()` would run too late.
 
-## Why
+## Before you use it
 
-Two established tools cover half of this. [ps-tree](https://github.com/indexzero/ps-tree)
-lists descendants but leaves the killing to the caller (`kill -9` in its own
-README) with no check that a pid still belongs to the same process.
-[tree-kill](https://github.com/puma/tree-kill) kills the tree including the
-root, again with no identity check. Neither has a runaway rule.
+- **It looks every 3 seconds.** A process that starts and loses its parent between two looks is not seen, and stays running. For short runs, pass a smaller `intervalMs`, such as `200`.
+- **It stops busy processes while your child runs.** Any descendant above 150% CPU for five minutes gets SIGTERM, even a normal multi-threaded job. Raise `hogSeconds`, or pass `hogCpu: Infinity` to turn this off.
+- **Your code has to call `stop()`.** A program killed by Ctrl-C does not, unless you add `process.on("SIGINT", async () => { await tree.stop(); process.exit(130); })`.
+- **On Windows it does nothing,** and reports no error. The same happens where `ps` is blocked.
+- To end the child itself, for example on a timeout, call `child.kill()` yourself.
 
-`pi-process-tree` is the stricter half we needed for worker CLIs that fork
-grandchildren outside their own process group: every signal is preceded by a
-fresh `ps` read and a (pid, start time) identity check, orphan adoption is
-handled instead of mistaken for a collision, a hog that stays over the CPU
-limit for the whole window gets one SIGTERM with a receipt line, and `stop()`
-sends SIGTERM then SIGKILL after a grace period without ever signalling the
-root, pid 0, pid 1, itself or its parent.
+[Changelog](https://github.com/elfenomenokim/pi-process-tree/blob/main/CHANGELOG.md) · [Contributing](https://github.com/elfenomenokim/pi-process-tree/blob/main/CONTRIBUTING.md) · [Security](https://github.com/elfenomenokim/pi-process-tree/blob/main/SECURITY.md) · [Report a problem](https://github.com/elfenomenokim/pi-process-tree/issues/new/choose)
 
-## Reference
+---
 
-| Export | Purpose |
-|---|---|
-| `trackDescendants(rootPid, opts)` | Poll `ps`, track descendants, reap hogs; returns `{ stop() }` |
-| `guardWorkerChild(pid, onNote?)` | Lower the child's priority, then `trackDescendants` |
-| `parsePs(output)` | Parse `ps -A -o pid=,ppid=,pcpu=,lstart=` rows |
-| `descendantsOf(rows, seeds)` | Every transitive child of the seeds, seeds excluded |
-| `updateRemembered(remembered, rows, rootPid, rootStart)` | Next remembered map after one sample |
-| `signalTargets(remembered, current, rootPid)` | Pids whose (pid, start) identity still matches |
-| `hogDecision(hot, rows, now, { rootPid, cpu, seconds, maxGapMs? })` | Next hot map plus pids to stop now |
-| `reopenHogs(hot, pids)` | Clear the stopped mark of pids a signal did not reach |
-| `hogLimits()` | `{ cpu, seconds }` from `PI_WORKER_HOG_*`, with defaults |
-| `runawayNote(pid, cpu, seconds)` | The receipt line for one stopped runaway |
-| `withNotes(stderr, notes)` | Append tracker notes without polluting classified stderr |
-| `lowerPriority(pid?)` | Lower the child's scheduling priority after spawn |
+If it saved your machine from a leftover process, a [star](https://github.com/elfenomenokim/pi-process-tree) helps others find it.
 
-| Option / variable | Default | Purpose |
-|---|---|---|
-| `intervalMs` | `3000` | Sampling period |
-| `killGraceMs` | `3000` | SIGTERM to SIGKILL wait in `stop()` |
-| `retryMs` | `500` | Wait before the single retry of a failed pre-signal read |
-| `hogCpu` / `PI_WORKER_HOG_CPU` | `150` | Percent CPU that starts a hog streak |
-| `hogSeconds` / `PI_WORKER_HOG_SECONDS` | `300` | Streak length that stops a hog |
-| `PI_WORKER_NICE` | `10` | `nice` applied to the child; `0` disables |
-
-## Limits
-
-- macOS and Linux only: it reads `/bin/ps -A -o pid=,ppid=,pcpu=,lstart=`. On
-  Windows every call is a no-op that stops nothing.
-- Sampling is a poll: a descendant that starts and ends between two samples is
-  never seen, and neither is one whose parent exited before the first sample.
-- `lstart` has one-second resolution, so identity is (pid, start time) plus
-  attachment to the tracked tree, not the timestamp alone.
-- If your program ends during the grace period of `stop()`, its exit waits until
-  the signalled processes are gone, at most `killGraceMs`, and then sends the
-  SIGKILL. A program killed by a signal itself (Ctrl-C without a handler,
-  `kill -9`) cannot do that.
-- A failed `ps` read changes nothing: it is never read as "disappeared".
-  Every `ps` or `kill` failure is swallowed.
-- A hog streak is made of samples no more than three intervals apart, so a
-  suspended host cannot accumulate into a stop.
-
-## Contributing
-
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for
-the check that matters: run the suite and show its result.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+[MIT License](https://github.com/elfenomenokim/pi-process-tree/blob/main/LICENSE)
